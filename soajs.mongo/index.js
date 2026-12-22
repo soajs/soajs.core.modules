@@ -1706,7 +1706,8 @@ function constructMongoLink(params) {
 	 * @returns {*}
 	 */
 	function constructMongoOptions(url, config) {
-		let options = config.URLParam;
+		// a config with no URLParam (one built by hand) gets its own empty one
+		let options = (config.URLParam && typeof config.URLParam === "object") ? config.URLParam : {};
 		if (config.extraParam && Object.keys(config.extraParam).length > 0) {
 			flatternObject(options, config.extraParam);
 		}

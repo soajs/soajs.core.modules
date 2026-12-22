@@ -111,6 +111,29 @@ describe("testing the client of a config with no cache location", function () {
 		await b.closeDb();
 	});
 
+	it("a config with no URLParam connects, with or without extraParam", async function () {
+		let plain = config("own_client");
+		delete plain.URLParam;
+		let mongo = new soajsMongo(plain);
+		await mongo.insertOne("ownClient", {"plain": true});
+		assert.strictEqual(await mongo.countDocuments("ownClient", {"plain": true}) > 0, true);
+		assert.deepStrictEqual(plain.URLParam, {});
+		await mongo.closeDb();
+
+		let extra = config("own_client");
+		delete extra.URLParam;
+		extra.extraParam = {"db": {"maxPoolSize": 4, "retryWrites": true}};
+		let mongo2 = new soajsMongo(extra);
+		await mongo2.findOne("ownClient", {});
+		assert.deepStrictEqual(extra.URLParam, {"retryWrites": true});
+		await mongo2.closeDb();
+
+		let nulled = Object.assign(config("own_client"), {"URLParam": null});
+		let mongo3 = new soajsMongo(nulled);
+		await mongo3.findOne("ownClient", {});
+		await mongo3.closeDb();
+	});
+
 	it("registry configs still share the cache: env with l1 and l2, env with cluster", async function () {
 		let timeLoaded = new Date().getTime();
 		let located = (location) => Object.assign(config("own_client_core"), {"registryLocation": Object.assign({"env": "owntest", "timeLoaded": timeLoaded}, location)});
