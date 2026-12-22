@@ -145,6 +145,8 @@ function MongoDriver(dbConfig) {
 	self.db = null;
 	self.client = null;
 	self.pending = false;
+	// the hash of {servers, credentials} of this instance's own client, for a config with no cache location
+	self.ownConfigHash = null;
 	self.ObjectId = (id) => { return new mongodb.ObjectId(id); };
 	self.mongodb = mongodb;
 	if (self.config) {
@@ -1492,8 +1494,25 @@ MongoDriver.prototype.connect = async function () {
 };
 
 /**
+ * A registry location the cache knows: env with l1 and l2, or env with cluster.
+ */
+function hasCacheLocation(registryLocation) {
+	return !!(registryLocation && registryLocation.env && ((registryLocation.l1 && registryLocation.l2) || registryLocation.cluster));
+}
+
+function configHash(config) {
+	return objectHash({
+		"servers": config.servers,
+		"credentials": config.credentials || null,
+	});
+}
+
+/**
  * Ensure a connection to mongo without any race condition problem
  *
+ * A config with a cache location shares the cached client or db, and reconnects when the registry
+ * was reloaded with other servers or credentials. A config without one keeps its instance's own
+ * client, and reconnects only when its servers or credentials change.
  */
 async function connect(obj) {
 	let configCloneHash = null;
@@ -1501,7 +1520,12 @@ async function connect(obj) {
 	if (!obj.config) {
 		throw (core.error.generate(195));
 	}
-	if (obj.config.registryLocation && obj.config.registryLocation.env && ((obj.config.registryLocation.l1 && obj.config.registryLocation.l2) || obj.config.registryLocation.cluster)) {
+	let cached = hasCacheLocation(obj.config.registryLocation);
+	if (!cached) {
+		// timeLoaded stays null so the hash decides
+		configCloneHash = obj.ownConfigHash;
+	}
+	if (cached) {
 		let cache = cacheDBLib.getCache(obj.config.registryLocation);
 		if (cache && (cache.db || cache.client)) {
 			if (!obj.db && cache.client) {
@@ -1613,7 +1637,11 @@ async function connect(obj) {
 		}
 		obj.db = obj.client.db(dbName);
 
-		cacheDBLib.setCache(obj);
+		if (cached) {
+			cacheDBLib.setCache(obj);
+		} else {
+			obj.ownConfigHash = configHash(obj.config);
+		}
 
 		// Release the mutex by resolving the promise
 		resolveConnect();
