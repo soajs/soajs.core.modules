@@ -20,6 +20,8 @@ const logger = require("../logger/index");
 
 const safe = /^[A-Za-z0-9_.:-]{1,64}$/;
 const maxFrames = 3;
+// a V8 stack frame: "    at fn (file:line:col)" or "    at file:line:col"
+const frame = /^\s+at (?:.+ \(.+:\d+:\d+\)|.+:\d+:\d+)$/;
 
 function describe(e) {
 	let out = {"name": "a thrown " + (e === null ? "null" : typeof e), "code": null, "frames": []};
@@ -33,11 +35,13 @@ function describe(e) {
 			out.code = String(e.code);
 		}
 		if (typeof e.stack === "string") {
+			// the stack starts with "name: message", over as many lines as the message has: those
+			// lines are the message's, whatever they look like, so frames are read after them
 			let lines = e.stack.split("\n");
-			for (let i = 0; i < lines.length && out.frames.length < maxFrames; i++) {
-				let l = lines[i].trim();
-				if (l.indexOf("at ") === 0) {
-					out.frames.push(l);
+			let i = typeof e.message === "string" ? e.message.split("\n").length : 1;
+			for (; i < lines.length && out.frames.length < maxFrames; i++) {
+				if (frame.test(lines[i])) {
+					out.frames.push(lines[i].trim());
 				}
 			}
 		}
