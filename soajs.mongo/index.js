@@ -28,6 +28,14 @@ if (!Object.prototype.hasOwnProperty.call(cursorProto, toArrayPatched)) {
 	cursorProto.toArray = function (cb) {
 		let self = this;
 		if (typeof cb === "function") {
+			let collection = null;
+			try {
+				collection = self.namespace && self.namespace.collection;
+			} catch (ignore) {
+				collection = null;
+			}
+			// a throw from cb is logged, not a rejection of the async function below
+			cb = core.callback.guard(cb, "soajs.mongo toArray", collection);
 			(async () => {
 				let arr;
 				try {
@@ -44,19 +52,24 @@ if (!Object.prototype.hasOwnProperty.call(cursorProto, toArrayPatched)) {
 	Object.defineProperty(cursorProto, toArrayPatched, {"value": true, "enumerable": false, "configurable": true});
 }
 
-// callerCallback is the caller's cb, marked once it has been called: a method's catch then lets the
-// error propagate (it came from the caller's cb, or after it) instead of calling cb a second time
-// with it. A cb passed on to another method keeps its one mark.
+// callerCallback is the caller's cb, called at most once and marked once it has been: a method's
+// catch then never calls it a second time. A throw from it is logged and not rethrown
+// (core.callback.guard), so neither the method's promise nor the process sees it. A cb passed on
+// to another method keeps its one mark.
 const cbCalled = Symbol("soajs.mongo cb called");
 
-function callerCallback(cb) {
+function callerCallback(cb, method, collection) {
 	if (typeof cb !== "function" || cb[cbCalled] !== undefined) {
 		return cb;
 	}
 	let called = false;
+	const guarded = core.callback.guard(cb, "soajs.mongo " + method, collection);
 	const wrapped = function () {
+		if (called) {
+			return undefined;
+		}
 		called = true;
-		return cb.apply(this, arguments);
+		return guarded.apply(this, arguments);
 	};
 	Object.defineProperty(wrapped, cbCalled, {"get": () => called, "enumerable": false});
 	return wrapped;
@@ -226,7 +239,7 @@ MongoDriver.prototype.insertOne = async function (collectionName, doc, options, 
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "insertOne", collectionName);
 	try {
 		await connect(self);
 		if (versioning) {
@@ -253,8 +266,9 @@ MongoDriver.prototype.insertOne = async function (collectionName, doc, options, 
 			return response;
 		}
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -293,7 +307,7 @@ MongoDriver.prototype.insertMany = async function (collectionName, docs, options
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "insertMany", collectionName);
 	try {
 		await connect(self);
 		if (versioning) {
@@ -315,8 +329,9 @@ MongoDriver.prototype.insertMany = async function (collectionName, docs, options
 			return response;
 		}
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -353,7 +368,7 @@ MongoDriver.prototype.save = async function (collectionName, docs, versioning, o
 
 	displayLog("***** save is deprecated please use insertOne, insertMany, updateOne or updateMany");
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "save", collectionName);
 	try {
 		await connect(self);
 		if (versioning && docs && docs._id) {
@@ -373,8 +388,9 @@ MongoDriver.prototype.save = async function (collectionName, docs, versioning, o
 			return response;
 		}
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -432,7 +448,7 @@ MongoDriver.prototype.update = async function () {
 		}
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "update", collectionName);
 	try {
 		await connect(self);
 		if (options && options.multi) {
@@ -469,8 +485,9 @@ MongoDriver.prototype.update = async function () {
 			}
 		}
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -503,7 +520,7 @@ MongoDriver.prototype.updateOne = async function (collectionName, filter, update
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "updateOne", collectionName);
 	try {
 		await connect(self);
 		if (versioning) {
@@ -561,8 +578,9 @@ MongoDriver.prototype.updateOne = async function (collectionName, filter, update
 			return res;
 		}
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -591,7 +609,7 @@ MongoDriver.prototype.updateMany = async function (collectionName, filter, updat
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "updateMany", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.collection(collectionName).updateMany(filter, updateOptions, options);
@@ -603,8 +621,9 @@ MongoDriver.prototype.updateMany = async function (collectionName, filter, updat
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -622,7 +641,7 @@ MongoDriver.prototype.addVersionToRecords = async function (collection, oneRecor
 		throw (core.error.generate(192));
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "addVersionToRecords", collection);
 	try {
 		let originalRecord = await self.findOne(collection, { '_id': oneRecord._id });
 
@@ -639,8 +658,9 @@ MongoDriver.prototype.addVersionToRecords = async function (collection, oneRecor
 		delete originalRecord._id;
 		return self.insertOne(collection + '_versioning', originalRecord, {}, false, cb);
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -702,7 +722,7 @@ MongoDriver.prototype.createIndex = async function (collectionName, keys, option
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "createIndex", collectionName);
 	try {
 		await connect(self);
 		// let response = await self.db.createIndex(collectionName, keys, options);
@@ -712,8 +732,9 @@ MongoDriver.prototype.createIndex = async function (collectionName, keys, option
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -749,7 +770,7 @@ MongoDriver.prototype.getCollection = async function (collectionName, options, c
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "getCollection", collectionName);
 	try {
 		await connect(self);
 		const response = self.db.collection(collectionName, options);
@@ -758,8 +779,9 @@ MongoDriver.prototype.getCollection = async function (collectionName, options, c
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -795,7 +817,7 @@ MongoDriver.prototype.find = MongoDriver.prototype.findFields = async function (
 		throw (core.error.generate(191));
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "find", collectionName);
 	try {
 		await connect(self);
 		const cursor = self.db.collection(collectionName).find(filter, options);
@@ -805,8 +827,9 @@ MongoDriver.prototype.find = MongoDriver.prototype.findFields = async function (
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -841,7 +864,7 @@ MongoDriver.prototype.findStream = MongoDriver.prototype.findFieldsStream = asyn
 		throw (core.error.generate(191));
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "findStream", collectionName);
 	try {
 		await connect(self);
 		let batchSize = 0;
@@ -866,8 +889,9 @@ MongoDriver.prototype.findStream = MongoDriver.prototype.findFieldsStream = asyn
 			return response;
 		}
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -906,7 +930,7 @@ MongoDriver.prototype.findOneAndUpdate = async function () {
 		throw (core.error.generate(191));
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "findOneAndUpdate", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.collection(collectionName).findOneAndUpdate(filter, updateFilter, options);
@@ -915,8 +939,9 @@ MongoDriver.prototype.findOneAndUpdate = async function () {
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -951,7 +976,7 @@ MongoDriver.prototype.findOneAndDelete = async function () {
 		throw (core.error.generate(191));
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "findOneAndDelete", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.collection(collectionName).findOneAndDelete(filter, options);
@@ -960,8 +985,9 @@ MongoDriver.prototype.findOneAndDelete = async function () {
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -997,7 +1023,7 @@ MongoDriver.prototype.findOne = MongoDriver.prototype.findOneFields = async func
 		throw (core.error.generate(191));
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "findOne", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.collection(collectionName).findOne(filter, options);
@@ -1006,8 +1032,9 @@ MongoDriver.prototype.findOne = MongoDriver.prototype.findOneFields = async func
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1036,7 +1063,7 @@ MongoDriver.prototype.dropCollection = async function (collectionName, options, 
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "dropCollection", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.dropCollection(collectionName, options);
@@ -1045,8 +1072,9 @@ MongoDriver.prototype.dropCollection = async function (collectionName, options, 
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1067,7 +1095,7 @@ MongoDriver.prototype.dropDatabase = async function (options, cb) {
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "dropDatabase", null);
 	try {
 		await connect(self);
 		let response = await self.db.dropDatabase(options);
@@ -1076,8 +1104,9 @@ MongoDriver.prototype.dropDatabase = async function (options, cb) {
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1115,7 +1144,7 @@ MongoDriver.prototype.countDocuments = async function (collectionName, criteria,
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "countDocuments", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.collection(collectionName).countDocuments(criteria, options);
@@ -1124,8 +1153,9 @@ MongoDriver.prototype.countDocuments = async function (collectionName, criteria,
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1161,7 +1191,7 @@ MongoDriver.prototype.distinct = async function () {
 		throw (core.error.generate(191));
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "distinct", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.collection(collectionName).distinct(key, filter, options);
@@ -1170,8 +1200,9 @@ MongoDriver.prototype.distinct = async function () {
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1201,7 +1232,7 @@ MongoDriver.prototype.distinctStream = async function (collectionName, fieldName
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "distinctStream", collectionName);
 	try {
 		await connect(self);
 		let pipeline = [
@@ -1249,8 +1280,9 @@ MongoDriver.prototype.distinctStream = async function (collectionName, fieldName
 			return response;
 		}
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1280,7 +1312,7 @@ MongoDriver.prototype.aggregate = async function (collectionName, pipeline, opti
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "aggregate", collectionName);
 	try {
 		await connect(self);
 		let response = self.db.collection(collectionName).aggregate(pipeline, options);
@@ -1289,8 +1321,9 @@ MongoDriver.prototype.aggregate = async function (collectionName, pipeline, opti
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1320,7 +1353,7 @@ MongoDriver.prototype.aggregateStream = async function (collectionName, pipeline
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "aggregateStream", collectionName);
 	try {
 		await connect(self);
 		let batchSize = 0;
@@ -1344,8 +1377,9 @@ MongoDriver.prototype.aggregateStream = async function (collectionName, pipeline
 			return cursor.stream();
 		}
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1394,7 +1428,7 @@ MongoDriver.prototype.deleteOne = async function (collectionName, criteria, opti
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "deleteOne", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.collection(collectionName).deleteOne(criteria, options);
@@ -1410,8 +1444,9 @@ MongoDriver.prototype.deleteOne = async function (collectionName, criteria, opti
 		}
 		return response;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1442,7 +1477,7 @@ MongoDriver.prototype.deleteMany = async function (collectionName, criteria, opt
 		options = {};
 	}
 
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "deleteMany", collectionName);
 	try {
 		await connect(self);
 		let response = await self.db.collection(collectionName).deleteMany(criteria, options);
@@ -1459,8 +1494,9 @@ MongoDriver.prototype.deleteMany = async function (collectionName, criteria, opt
 		return response;
 
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1500,7 +1536,7 @@ MongoDriver.prototype.flushDb = async function () {
 // to get the DB and trigger any method directly
 MongoDriver.prototype.getMongoDB = async function (cb) {
 	let self = this;
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "getMongoDB", null);
 	try {
 		await connect(self);
 		if (typeof cb === "function") {
@@ -1508,8 +1544,9 @@ MongoDriver.prototype.getMongoDB = async function (cb) {
 		}
 		return self.db;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
@@ -1518,7 +1555,7 @@ MongoDriver.prototype.getMongoDB = async function (cb) {
 // to get the client and trigger any method directly
 MongoDriver.prototype.getClient = async function (cb) {
 	let self = this;
-	cb = callerCallback(cb);
+	cb = callerCallback(cb, "getClient", null);
 	try {
 		await connect(self);
 		if (typeof cb === "function") {
@@ -1526,8 +1563,9 @@ MongoDriver.prototype.getClient = async function (cb) {
 		}
 		return self.client;
 	} catch (error) {
-		if (typeof cb === "function" && !cb[cbCalled]) {
-			return cb(error);
+		if (typeof cb === "function") {
+			// called already: a fault after the answer, logged, not a second answer
+			return cb[cbCalled] ? core.callback.logThrow("soajs.mongo", null, error, true) : cb(error);
 		}
 		throw (error);
 	}
