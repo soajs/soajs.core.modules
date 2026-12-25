@@ -62,8 +62,8 @@ mailer.prototype.send = function (mailOptions, callback) {
 	//tell the driver to send the mail
 	this.transporter
 		.sendMail(mailOptions)
-		.then((info) => { callback(null, info); })
-		.catch((error) => { callback(error, null); });
+		// one handler pair: a throw from callback is the caller's, never a second callback
+		.then((info) => { callback(null, info); }, (error) => { callback(error, null); });
 };
 
 module.exports = mailer;
