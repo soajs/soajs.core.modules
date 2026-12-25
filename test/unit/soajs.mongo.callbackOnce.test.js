@@ -171,6 +171,20 @@ describe("callbacks are called once", function () {
 		});
 	});
 
+	it("a multi-line message that looks like stack frames never reaches the log", function () {
+		let before = linesOf("soajs.mongo findOne").length;
+		let multi = new Error("dup key\n    at " + marker + "@example.com\n    at evil (" + marker + ".js:1:2)");
+		return mongo.findOne("records", {"n": 1}, () => {
+			throw multi;
+		}).then(() => {
+			let lines = linesOf("soajs.mongo findOne");
+			assert.strictEqual(lines.length, before + 1);
+			let line = lines.pop();
+			assert.ok(line.indexOf(marker) === -1 && line.indexOf("dup key") === -1, line);
+			assert.ok(/: at .+ \| at .+ \| at /.test(line), "three real frames: " + line);
+		});
+	});
+
 	it("a non-Error throw is logged by its type only", function () {
 		let before = linesOf("soajs.mongo findOne").length;
 		return mongo.findOne("records", {"n": 1}, () => {
