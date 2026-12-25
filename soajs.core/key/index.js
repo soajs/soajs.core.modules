@@ -9,6 +9,7 @@
  */
 
 const error = require("../error/index");
+const callback = require("../callback/index");
 const crypto = require('crypto');
 
 //NOTE: below are default values
@@ -58,7 +59,9 @@ function compute(cipher, passphrase) {
 	}
 }
 
+// Each function calls cb once; a throw from it is logged, not rethrown (callback.guard).
 let verify = function (extKey, config, cb) {
+	cb = callback.guard(cb, "soajs.core key.verify");
 	let obj;
 	try {
 		let key_iv = compute(config.algorithm, config.password);
@@ -101,6 +104,7 @@ let verify = function (extKey, config, cb) {
 
 let key = {
 	"getInfo": function (extKey, config, cb) {
+		cb = callback.guard(cb, "soajs.core key.getInfo");
 		if (!config) {
 			config = {};
 		}
@@ -115,6 +119,7 @@ let key = {
 		});
 	},
 	"generateInternalKey": function (cb) {
+		cb = callback.guard(cb, "soajs.core key.generateInternalKey");
 		generateUniqueId(16, function (err, uId) {
 			if (err) {
 				return cb(err);
@@ -123,6 +128,7 @@ let key = {
 		});
 	},
 	"generateExternalKey": function (key, tenant, application, config, cb) {
+		cb = callback.guard(cb, "soajs.core key.generateExternalKey");
 		if (!config) {
 			config = {};
 		}
@@ -152,6 +158,7 @@ let key = {
 };
 
 function generateUniqueId(len, cb) {
+	cb = callback.guard(cb, "soajs.core key.generateUniqueId");
 	let id = "";
 	try {
 		id = crypto.randomBytes(len).toString('hex');

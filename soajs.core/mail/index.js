@@ -11,6 +11,7 @@
 let validator = new (require("../validator/").Validator)();
 let config = require('./config');
 let nodemailer = require("nodemailer");
+const callback = require("../callback/index");
 
 let mailer = function (configuration) {
 	let transport;
@@ -47,7 +48,9 @@ let mailer = function (configuration) {
 	this.transporter = nodemailer.createTransport(transport);
 };
 
-mailer.prototype.send = function (mailOptions, callback) {
+mailer.prototype.send = function (mailOptions, cb) {
+	// once, and a throw from cb is logged rather than an unhandled rejection of sendMail's promise
+	let done = callback.guard(cb, "soajs.core mail.send");
 	let x = validator.validate(mailOptions, config.schema.mailOptions);
 	if (x.errors && x.errors.length > 0) {
 		let err = [];
@@ -56,14 +59,13 @@ mailer.prototype.send = function (mailOptions, callback) {
 			xsm += ' ' + x.errors[m].message;
 			err.push(xsm);
 		}
-		return callback(new Error("mailOptions error: " + err.join(" - ")));
+		return done(new Error("mailOptions error: " + err.join(" - ")));
 	}
 
 	//tell the driver to send the mail
 	this.transporter
 		.sendMail(mailOptions)
-		// one handler pair: a throw from callback is the caller's, never a second callback
-		.then((info) => { callback(null, info); }, (error) => { callback(error, null); });
+		.then((info) => { done(null, info); }, (error) => { done(error, null); });
 };
 
 module.exports = mailer;
