@@ -59,6 +59,7 @@ function compute(cipher, passphrase) {
 }
 
 let verify = function (extKey, config, cb) {
+	let obj;
 	try {
 		let key_iv = compute(config.algorithm, config.password);
 		let decipher = crypto.createDecipheriv(config.algorithm, key_iv.key, key_iv.iv);
@@ -71,7 +72,7 @@ let verify = function (extKey, config, cb) {
 		if (decrypted.length < 85) {
 			return cb(error.generate(100));
 		}
-		let obj = {
+		obj = {
 			"tenantId": decrypted.substr(0, 24),
 			"uId": decrypted.substr(24, 24),
 			"key": decrypted.substr(48, 32)
@@ -91,10 +92,11 @@ let verify = function (extKey, config, cb) {
 		//	return cb(error.generate(100));
 		//}
 		obj.packageCode = packageTxt.substr(n + 1);
-		cb(null, obj);
 	} catch (err) {
 		return cb(err);
 	}
+	// outside the try: a throw from cb is the caller's, never a second cb
+	return cb(null, obj);
 };
 
 let key = {
@@ -131,22 +133,20 @@ let key = {
 			if (err) {
 				return cb(err);
 			}
-			let text = tenant.id + uId + key + application.package.length + "_" + application.package;
+			let extKey;
 			try {
+				let text = tenant.id + uId + key + application.package.length + "_" + application.package;
 				let key_iv = compute(config.algorithm, config.password);
 				let cipher = crypto.createCipheriv(config.algorithm, key_iv.key, key_iv.iv);
-				let extKey = cipher.update(text, 'utf8', 'hex');
+				extKey = cipher.update(text, 'utf8', 'hex');
 				if (!extKey) {
 					return cb(error.generate(103));
 				}
 				extKey += cipher.final('hex');
-				//if (extKey && extKey.length === 192) {
-					return cb(null, extKey);
-				//}
-				//cb(error.generate(103), null);
 			} catch (err) {
 				return cb(err);
 			}
+			return cb(null, extKey);
 		});
 	}
 };
@@ -155,10 +155,10 @@ function generateUniqueId(len, cb) {
 	let id = "";
 	try {
 		id = crypto.randomBytes(len).toString('hex');
-		return cb(null, id);
 	} catch (err) {
 		return cb(err);
 	}
+	return cb(null, id);
 }
 
 module.exports = key;
