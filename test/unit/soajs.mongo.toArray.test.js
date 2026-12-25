@@ -1,6 +1,5 @@
 "use strict";
 let assert = require('assert');
-let path = require('path');
 let helper = require("../helper.js");
 let mongodb = require('mongodb');
 
@@ -9,7 +8,9 @@ let mongodb = require('mongodb');
 describe("soajs.mongo toArray wrapper", function () {
 	let client, collection;
 	let proto = mongodb.AggregationCursor.prototype;
-	let modulePath = require.resolve(path.resolve(__dirname, process.env.APP_DIR_FOR_CODE_COVERAGE || '../../', 'soajs.mongo/index.js'));
+	// the file the helper loads (the source, or its instrumented copy under coverage)
+	let loaded = helper.requireModule('./soajs.mongo/index.js');
+	let modulePath = Object.keys(require.cache).find((k) => require.cache[k].exports === loaded);
 	let port = process.env.SOAJS_TEST_MONGO_PORT || "27017";
 
 	// a second evaluation of the module against the same mongodb, as a second copy in the tree
@@ -36,7 +37,7 @@ describe("soajs.mongo toArray wrapper", function () {
 	}
 
 	before(function () {
-		helper.requireModule('./index.js');
+		assert.ok(modulePath, "soajs.mongo/index.js is in require.cache");
 		client = new mongodb.MongoClient("mongodb://127.0.0.1:" + port);
 		collection = client.db("soajs_test_toarray").collection("records");
 		return collection.deleteMany({}).then(() => collection.insertMany([{"n": 2}, {"n": 1}]));
