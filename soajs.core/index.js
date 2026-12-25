@@ -17,6 +17,7 @@ exports.getLog = soajsLogger.getLog;
 exports.meta = require('./meta/index');
 exports.error = require('./error/index');
 exports.key = require('./key/index');
+exports.callback = require('./callback/index');
 exports.provision = require('./provision/index');
 exports.security = require('./security/index');
 exports.getMail = require('./mail/index');
