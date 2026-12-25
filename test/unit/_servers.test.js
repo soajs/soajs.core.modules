@@ -31,6 +31,7 @@ describe("importing sample data", function () {
             require("./core.security.test.js");
             require("./core.validator.test.js");
             require("./soajs.mongo.test.js");
+            require("./soajs.mongo.toArray.test.js");
             require("./soajs.mongo.ownClient.test.js");
             //require("./soajs.es.test.js");
             require("./soajs.provision.test.js");

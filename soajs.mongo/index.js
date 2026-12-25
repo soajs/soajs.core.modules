@@ -16,23 +16,32 @@ const AggregationCursor = mongodb.AggregationCursor;
 
 const objectHash = require("object-hash");
 
-AggregationCursor.prototype._toArray = AggregationCursor.prototype.toArray;
-
-AggregationCursor.prototype.toArray = function (cb) {
-	let self = this;
-	if (typeof cb === "function") {
-		(async () => {
-			try {
-				let arr = await self._toArray();
-				return cb(null, arr);
-			} catch (e) {
-				return cb(e, null);
-			}
-		})();
-	} else {
-		return self._toArray();
-	}
-};
+// toArray(cb): the driver's toArray takes no callback, so it is wrapped to take one. Once per
+// prototype: two copies of this module in one tree share one hoisted mongodb, and a second wrap
+// would wrap the first and call itself. _toArray stays the driver's own toArray. A copy without
+// this guard that loaded first left the driver's own in _toArray, so that is the original then.
+const toArrayPatched = "__soajsToArrayPatched";
+const cursorProto = AggregationCursor.prototype;
+if (!Object.prototype.hasOwnProperty.call(cursorProto, toArrayPatched)) {
+	const original = typeof cursorProto._toArray === "function" ? cursorProto._toArray : cursorProto.toArray;
+	cursorProto._toArray = original;
+	cursorProto.toArray = function (cb) {
+		let self = this;
+		if (typeof cb === "function") {
+			(async () => {
+				try {
+					let arr = await original.call(self);
+					return cb(null, arr);
+				} catch (e) {
+					return cb(e, null);
+				}
+			})();
+		} else {
+			return original.call(self);
+		}
+	};
+	Object.defineProperty(cursorProto, toArrayPatched, {"value": true, "enumerable": false, "configurable": true});
+}
 
 let connectPromise = null;
 
